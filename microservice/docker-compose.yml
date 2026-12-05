@@ -1,0 +1,60 @@
+version: "3.8"
+
+services:
+  nats:
+    image: nats:2.10-alpine
+    ports: ["4222:4222", "8222:8222"]
+    command: ["-js", "-m", "8222"]
+
+  api-gateway:
+    build:
+      context: ./services
+      dockerfile: api-gateway/Dockerfile
+    ports: ["8080:8080"]
+    environment:
+      - PORT=8080
+      - CATALOG_URL=http://catalog-service:8081
+      - SALES_URL=http://sales-service:8082
+      - PAYMENT_URL=http://payment-service:8083
+      - NOTIFICATION_URL=http://notification-service:8084
+    depends_on:
+      [catalog-service, sales-service, payment-service, notification-service]
+
+  catalog-service:
+    build:
+      context: ./services
+      dockerfile: catalog-service/Dockerfile
+    environment: [PORT=8081]
+    ports: ["8081:8081"]
+
+  sales-service:
+    build:
+      context: ./services
+      dockerfile: sales-service/Dockerfile
+    environment:
+      - PORT=8082
+      - NATS_URL=nats://nats:4222
+      - CATALOG_URL=http://catalog-service:8081
+      - PAYMENT_URL=http://payment-service:8083
+    depends_on: [nats, catalog-service, payment-service]
+    ports: ["8082:8082"]
+
+  payment-service:
+    build:
+      context: ./services
+      dockerfile: payment-service/Dockerfile
+    environment:
+      - PORT=8083
+      - NATS_URL=nats://nats:4222
+    depends_on: [nats]
+    ports: ["8083:8083"]
+
+  notification-service:
+    build:
+      context: ./services
+      dockerfile: notification-service/Dockerfile
+    environment:
+      - PORT=8084
+      - NATS_URL=nats://nats:4222
+    depends_on: [nats]
+    ports: ["8084:8084"]

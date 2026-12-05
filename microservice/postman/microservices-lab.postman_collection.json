@@ -1,0 +1,572 @@
+{
+  "info": {
+    "name": "🐶 Microservices Lab — Puppy Catalog",
+    "description": "Лабораторная работа №4: демонстрация микросервисной архитектуры с NATS, сагами и идемпотентностью.\n\n## Сценарии:\n1. Happy Path — успешная покупка щенка\n2. Сбой оплаты — автоматическая компенсация (сага)\n3. Идемпотентность — защита от повторов\n4. Обработка ошибок — RFC 7807 Problem Details\n\n## Как использовать:\n- Запустите папку сценария через Run Collection\n- Или выполняйте запросы по одному, наблюдая за логами `docker-compose logs -f`",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "gateway", "value": "http://localhost:8080" },
+    { "key": "catalog", "value": "http://localhost:8081" },
+    { "key": "sales", "value": "http://localhost:8082" },
+    { "key": "payment", "value": "http://localhost:8083" },
+    { "key": "notify", "value": "http://localhost:8084" },
+    { "key": "puppy1", "value": "123e4567-e89b-12d3-a456-426614174000" },
+    { "key": "puppy2", "value": "223e4567-e89b-12d3-a456-426614174001" },
+    { "key": "clientId", "value": "client-123" }
+  ],
+  "item": [
+    {
+      "name": "🟢 Сценарий 1: Happy Path",
+      "item": [
+        {
+          "name": "1.1. Каталог: список доступных щенков",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const data = pm.response.json();",
+                  "pm.test('Есть щенки', () => pm.expect(data.totalElements).to.be.above(0));",
+                  "pm.test('Структура PuppyPage', () => {",
+                  "  pm.expect(data).to.have.property('content');",
+                  "  pm.expect(data).to.have.property('totalPages');",
+                  "});",
+                  "pm.collectionVariables.set('lastPuppyId', data.content[0].id);",
+                  "console.log('✅ Найдено щенков:', data.totalElements);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway}}/api/v1/puppies?status=AVAILABLE",
+              "host": ["{{gateway}}"],
+              "path": ["api", "v1", "puppies"],
+              "query": [{ "key": "status", "value": "AVAILABLE" }]
+            },
+            "description": "**Что показать преподавателю:**\n- Запрос идёт через API Gateway (порт 8080)\n- Gateway маршрутизирует в catalog-service\n- Возвращается страница с фильтрацией по статусу"
+          }
+        },
+        {
+          "name": "1.2. Каталог: карточка щенка",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const p = pm.response.json();",
+                  "pm.test('Щенок AVAILABLE', () => pm.expect(p.status).to.eql('AVAILABLE'));",
+                  "pm.test('Есть цена', () => pm.expect(p.price).to.be.above(0));",
+                  "pm.collectionVariables.set('puppyPrice', p.price);",
+                  "console.log('✅ Щенок:', p.breed, 'цена:', p.price);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway}}/api/v1/puppies/{{puppy1}}"
+          }
+        },
+        {
+          "name": "1.3. Создать бронь (с автогенерацией Idempotency-Key)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Генерируем уникальный Idempotency-Key для этого запроса",
+                  "const uuid = require('uuid');",
+                  "const key = 'happy-path-' + uuid.v4();",
+                  "pm.collectionVariables.set('idemKeyHappy', key);",
+                  "console.log('🔑 Idempotency-Key:', key);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201 Created', () => pm.response.to.have.status(201));",
+                  "const r = pm.response.json();",
+                  "pm.test('Статус PENDING_PAYMENT', () => pm.expect(r.status).to.eql('PENDING_PAYMENT'));",
+                  "pm.test('Есть paymentUrl', () => pm.expect(r.paymentUrl).to.be.a('string'));",
+                  "pm.test('Есть expiresAt', () => pm.expect(r.expiresAt).to.be.a('string'));",
+                  "pm.collectionVariables.set('reservationIdHappy', r.id);",
+                  "console.log('✅ Бронь создана:', r.id);",
+                  "console.log('⏳ Ждём 3 секунды для обработки платежа...');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{idemKeyHappy}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"puppyId\": \"{{puppy1}}\"\n}"
+            },
+            "url": "{{gateway}}/api/v1/reservations",
+            "description": "**Что происходит внутри:**\n1. sales → catalog (sync): проверка AVAILABLE\n2. sales → catalog (sync): статус → RESERVED\n3. sales → payment (sync): создание инвойса\n4. sales → NATS: публикация `puppy.reserved`\n5. notification (async): отправка SMS\n\n**Через 2 сек:**\n6. payment → NATS: `payment.completed`\n7. sales (async): бронь → CONFIRMED, щенок → SOLD"
+          }
+        },
+        {
+          "name": "1.4. ⏳ Подождать 3 сек (пока оплата обработается)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Этот запрос — заглушка для ожидания",
+                  "pm.test('Ожидание завершено', () => pm.expect(true).to.be.true);",
+                  "console.log('✅ Готово к проверке');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway}}/health",
+            "description": "Используется для паузы между запросами. Запустите этот запрос через 3 секунды после создания брони."
+          }
+        },
+        {
+          "name": "1.5. Проверить: щенок теперь SOLD",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const p = pm.response.json();",
+                  "pm.test('Щенок продан (SOLD)', () => pm.expect(p.status).to.eql('SOLD'));",
+                  "console.log('✅ Щенок переведён в SOLD');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway}}/api/v1/puppies/{{puppy1}}"
+          }
+        },
+        {
+          "name": "1.6. Проверить: бронь CONFIRMED",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('Бронь подтверждена', () => pm.expect(r.status).to.eql('CONFIRMED'));",
+                  "console.log('✅ Бронь:', r.id, '→ CONFIRMED');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway}}/api/v1/reservations/{{reservationIdHappy}}"
+          }
+        },
+        {
+          "name": "1.7. Проверить: SMS-уведомление отправлено",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const data = pm.response.json();",
+                  "pm.test('Есть уведомления', () => pm.expect(data.totalElements).to.be.above(0));",
+                  "const sms = data.content.find(n => n.templateCode === 'PUPPY_RESERVED');",
+                  "pm.test('Есть SMS о брони', () => pm.expect(sms).to.not.be.undefined);",
+                  "console.log('✅ SMS отправлено:', sms);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway}}/api/v1/notifications?clientId={{clientId}}",
+              "host": ["{{gateway}}"],
+              "path": ["api", "v1", "notifications"],
+              "query": [{ "key": "clientId", "value": "{{clientId}}" }]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "🔴 Сценарий 2: Сбой оплаты (сага с компенсацией)",
+      "item": [
+        {
+          "name": "2.1. Создать бронь с имитацией отказа оплаты",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const uuid = require('uuid');",
+                  "pm.collectionVariables.set('idemKeyFail', 'fail-path-' + uuid.v4());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Бронь создана', () => pm.response.to.have.status(201));",
+                  "const r = pm.response.json();",
+                  "pm.collectionVariables.set('reservationIdFail', r.id);",
+                  "console.log(' Бронь создана, ждём отказ оплаты...');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{idemKeyFail}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"puppyId\": \"{{puppy2}}\"\n}"
+            },
+            "url": "{{gateway}}/api/v1/reservations",
+            "description": "**Важно:** перед запуском этого сценария в payment-service должен быть включён режим имитации отказа (см. README).\n\n**Что произойдёт:**\n1. Бронь создаётся, щенок резервируется\n2. Через 2 сек payment публикует `payment.failed`\n3. sales получит событие и выполнит **компенсирующие действия**:\n   - бронь → CANCELLED\n   - щенок → AVAILABLE (возврат)"
+          }
+        },
+        {
+          "name": "2.2. ⏳ Подождать 3 сек",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway}}/health"
+          }
+        },
+        {
+          "name": "2.3. Проверить: щенок вернулся в AVAILABLE (компенсация)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const p = pm.response.json();",
+                  "pm.test(' КОМПЕНСАЦИЯ: щенок снова AVAILABLE', () => pm.expect(p.status).to.eql('AVAILABLE'));",
+                  "console.log(' Сага отработала: щенок возвращён в каталог');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway}}/api/v1/puppies/{{puppy2}}"
+          }
+        },
+        {
+          "name": "2.4. Проверить: бронь CANCELLED",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const r = pm.response.json();",
+                  "pm.test('Бронь отменена', () => pm.expect(r.status).to.eql('CANCELLED'));",
+                  "console.log(' Бронь:', r.id, '→ CANCELLED');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway}}/api/v1/reservations/{{reservationIdFail}}"
+          }
+        },
+        {
+          "name": "2.5. Проверить: Email-уведомление об отмене",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const data = pm.response.json();",
+                  "const email = data.content.find(n => n.templateCode === 'RESERVATION_CANCELLED');",
+                  "pm.test('Email об отмене отправлен', () => pm.expect(email).to.not.be.undefined);",
+                  "console.log(' Email об отмене:', email);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway}}/api/v1/notifications?clientId={{clientId}}",
+              "host": ["{{gateway}}"],
+              "path": ["api", "v1", "notifications"],
+              "query": [{ "key": "clientId", "value": "{{clientId}}" }]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "🔁 Сценарий 3: Идемпотентность",
+      "item": [
+        {
+          "name": "3.1. Первый запрос с Idempotency-Key",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('idemKeyTest', 'idem-test-' + require('uuid').v4());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201 (первый раз)', () => pm.response.to.have.status(201));",
+                  "const r = pm.response.json();",
+                  "pm.collectionVariables.set('firstReservationId', r.id);",
+                  "console.log('✅ Первая бронь:', r.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{idemKeyTest}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"puppyId\": \"{{puppy1}}\"}"
+            },
+            "url": "{{gateway}}/api/v1/reservations"
+          }
+        },
+        {
+          "name": "3.2. Повторный запрос с ТЕМ ЖЕ ключом (должен вернуть ту же бронь)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 (повтор, не 201!)', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "const firstId = pm.collectionVariables.get('firstReservationId');",
+                  "pm.test('🎯 IDEMPOTENT: вернулась та же бронь', () => {",
+                  "  pm.expect(r.id).to.eql(firstId);",
+                  "});",
+                  "console.log('✅ Идемпотентность работает: ID совпадает');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{idemKeyTest}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"puppyId\": \"{{puppy1}}\"}"
+            },
+            "url": "{{gateway}}/api/v1/reservations",
+            "description": "**Ключевой момент:** тот же `Idempotency-Key` → система возвращает уже созданную бронь, а не создаёт дубликат."
+          }
+        },
+        {
+          "name": "3.3. Запрос БЕЗ Idempotency-Key (должен быть 400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400 Bad Request', () => pm.response.to.have.status(400));",
+                  "const err = pm.response.json();",
+                  "pm.test('RFC 7807: есть title', () => pm.expect(err.title).to.exist);",
+                  "pm.test('RFC 7807: есть status', () => pm.expect(err.status).to.eql(400));",
+                  "console.log('✅ Валидация заголовка работает');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"puppyId\": \"{{puppy1}}\"}"
+            },
+            "url": "{{gateway}}/api/v1/reservations"
+          }
+        }
+      ]
+    },
+    {
+      "name": "⚠️ Сценарий 4: Единая модель ошибок (RFC 7807)",
+      "item": [
+        {
+          "name": "4.1. 404: несуществующий щенок",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));",
+                  "const err = pm.response.json();",
+                  "pm.test('Content-Type: problem+json', () => {",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('problem+json');",
+                  "});",
+                  "pm.test('Есть type (URI)', () => pm.expect(err.type).to.match(/^https?:\\/\\//));",
+                  "pm.test('Есть title', () => pm.expect(err.title).to.exist);",
+                  "pm.test('Есть status', () => pm.expect(err.status).to.eql(404));",
+                  "pm.test('Есть detail', () => pm.expect(err.detail).to.exist);",
+                  "console.log('✅ RFC 7807 работает:', err);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway}}/api/v1/puppies/00000000-0000-0000-0000-000000000000"
+          }
+        },
+        {
+          "name": "4.2. 409: недопустимый переход статуса",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 409 Conflict', () => pm.response.to.have.status(409));",
+                  "const err = pm.response.json();",
+                  "pm.test('Content-Type: problem+json', () => {",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('problem+json');",
+                  "});",
+                  "console.log('✅ Валидация бизнес-правил:', err.detail);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"status\": \"AVAILABLE\"}"
+            },
+            "url": "{{catalog}}/internal/v1/puppies/{{puppy1}}/status",
+            "description": "Прямой вызов catalog-service (не через Gateway, т.к. это internal API).\n\n**Контекст:** если щенок уже SOLD, перевести его обратно в AVAILABLE нельзя — это недопустимый переход."
+          }
+        },
+        {
+          "name": "4.3. 400: невалидные параметры пагинации",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200 (size нормализован)', () => pm.response.to.have.status(200));",
+                  "const data = pm.response.json();",
+                  "pm.test('Size ограничен максимумом 100', () => pm.expect(data.size).to.be.at.most(100));",
+                  "console.log('✅ Валидация параметров работает');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway}}/api/v1/puppies?size=9999",
+              "host": ["{{gateway}}"],
+              "path": ["api", "v1", "puppies"],
+              "query": [{ "key": "size", "value": "9999" }]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "🔍 Сценарий 5: Прямые вызовы сервисов (для проверки Gateway)",
+      "item": [
+        {
+          "name": "5.1. Healthcheck Gateway",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway}}/health"
+          }
+        },
+        {
+          "name": "5.2. Прямой вызов catalog-service (в обход Gateway)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{catalog}}/api/v1/puppies"
+          }
+        },
+        {
+          "name": "5.3. Прямой вызов sales-service (в обход Gateway)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{sales}}/api/v1/reservations?clientId={{clientId}}",
+              "host": ["{{sales}}"],
+              "path": ["api", "v1", "reservations"],
+              "query": [{ "key": "clientId", "value": "{{clientId}}" }]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
