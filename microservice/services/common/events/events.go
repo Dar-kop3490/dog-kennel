@@ -9,7 +9,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// Топики (согласно OpenAPI)
+// Топики
 const (
 	TopicSalesEvents   = "sales-events"
 	TopicPaymentEvents = "payment-events"
@@ -23,7 +23,7 @@ const (
 	EventTypePaymentFailed    = "payment.failed"
 )
 
-// === Payloads (по OpenAPI) ===
+// === Payloads ===
 
 type PuppyReservedPayload struct {
 	ReservationID string  `json:"reservationId"`
@@ -48,7 +48,7 @@ type PaymentCompletedPayload struct {
 type PaymentFailedPayload struct {
 	PaymentID     string `json:"paymentId"`
 	ReservationID string `json:"reservationId,omitempty"`
-	Reason        string `json:"reason"` // insufficient_funds, card_declined, timeout, fraud
+	Reason        string `json:"reason"` 
 }
 
 // NewEnvelope создаёт конверт события

@@ -89,7 +89,7 @@ func (h *Handler) SendNotification(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusAccepted)
 }
 
-// HandleSalesEvent — обработчик событий из sales-events (асинхронное взаимодействие #3, #4)
+// обработчик событий из sales-events
 func (h *Handler) HandleSalesEvent(env broker.Envelope) {
 	switch env.EventType {
 	case events.EventTypePuppyReserved:
@@ -101,7 +101,7 @@ func (h *Handler) HandleSalesEvent(env broker.Envelope) {
 		h.store.Save(&models.Notification{
 			ID:           uuid.New().String(),
 			Channel:      "SMS",
-			Recipient:    "+79000000000", // мок
+			Recipient:    "+79000000000",
 			TemplateCode: "PUPPY_RESERVED",
 			Status:       "SENT",
 			CreatedAt:    time.Now().UTC(),

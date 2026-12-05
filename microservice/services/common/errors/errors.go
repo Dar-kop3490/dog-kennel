@@ -5,7 +5,6 @@ import (
 	"net/http"
 )
 
-// Problem — RFC 7807 Problem Details
 type Problem struct {
 	Type   string `json:"type"`
 	Title  string `json:"title"`

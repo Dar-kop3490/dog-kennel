@@ -159,7 +159,7 @@ func (h *Handler) CreateReservation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Шаг 4: сохраняем бронь
+	// сохраняем бронь
 	reservation := &models.Reservation{
 		ID:             uuid.New().String(),
 		PuppyID:        req.PuppyID,
@@ -173,7 +173,7 @@ func (h *Handler) CreateReservation(w http.ResponseWriter, r *http.Request) {
 	}
 	h.store.Save(reservation)
 
-	// Асинхронное взаимодействие #1
+	// Асинхронное взаимодействие
 	env, err := events.NewEnvelope(events.EventTypePuppyReserved, events.PuppyReservedPayload{
 		ReservationID: reservation.ID,
 		PuppyID:       req.PuppyID,

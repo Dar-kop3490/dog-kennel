@@ -5,8 +5,6 @@ import (
 	"net/http"
 	"os"
 
-	// "time"
-
 	"microservice/common/broker"
 	"microservice/common/events"
 	"microservice/sales-service/handlers"
@@ -38,7 +36,7 @@ func main() {
 	store := storage.NewInMemory()
 	h := handlers.New(store, b, catalogURL, paymentURL)
 
-	// === Подписка на события от payment-service ===
+	// Подписка на события от payment-service
 	if err := b.Subscribe(events.TopicPaymentEvents, h.HandlePaymentEvent); err != nil {
 		log.Fatalf("[sales] subscribe: %v", err)
 	}

@@ -8,7 +8,7 @@ import (
 	"microservice/sales-service/models"
 )
 
-// HandlePaymentEvent — обработчик событий из payment-events (асинхронное взаимодействие #2)
+// HandlePaymentEvent — обработчик событий из payment-events
 func (h *Handler) HandlePaymentEvent(env broker.Envelope) {
 	// Идемпотентность обработки событий
 	if h.store.IsEventProcessed(env.EventID) {
@@ -45,7 +45,7 @@ func (h *Handler) onPaymentCompleted(env broker.Envelope) {
 	// Обновляем статус брони
 	h.store.UpdateStatus(reservation.ID, "CONFIRMED")
 
-	// === Синхронное взаимодействие #4: помечаем щенка как SOLD ===
+	// Синхронное взаимодействие: помечаем щенка как SOLD
 	if err := h.updatePuppyStatus(reservation.PuppyID, "SOLD"); err != nil {
 		log.Printf("[sales] failed to mark puppy as SOLD: %v", err)
 		return
@@ -65,7 +65,6 @@ func (h *Handler) onPaymentFailed(env broker.Envelope) {
 		return
 	}
 
-	// КОМПЕНСИРУЮЩЕЕ ДЕЙСТВИЕ: отменяем бронь
 	h.store.UpdateStatus(reservation.ID, "CANCELLED")
 
 	// Возвращаем щенка в AVAILABLE
@@ -74,7 +73,7 @@ func (h *Handler) onPaymentFailed(env broker.Envelope) {
 		return
 	}
 
-	// === Асинхронное взаимодействие #3: публикуем puppy.expired (для уведомления) ===
+	//Асинхронное взаимодействие: публикуем puppy.expired
 	envOut, err := events.NewEnvelope(events.EventTypePuppyExpired, events.PuppyExpiredPayload{
 		ReservationID: reservation.ID,
 		PuppyID:       reservation.PuppyID,
@@ -88,7 +87,7 @@ func (h *Handler) onPaymentFailed(env broker.Envelope) {
 }
 
 func (h *Handler) findByPaymentID(paymentID string) *models.Reservation {
-	// Простой линейный поиск (в реальности — индекс)
+	// Простой линейный поиск 
 	items, _ := h.store.ListByClient("client-123", 0, 1000)
 	for _, r := range items {
 		if r.PaymentID == paymentID {
