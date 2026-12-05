@@ -12,7 +12,7 @@ type Storage struct {
 
 func NewInMemory() *Storage {
 	s := &Storage{puppies: make(map[string]*models.Puppy)}
-	// Демо-данные
+	
 	s.puppies["1"] = &models.Puppy{
 		ID:       "1",
 		Breed:    "Корги",

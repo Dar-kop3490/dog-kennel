@@ -35,16 +35,16 @@ type paymentResponse struct {
 
 type Handler struct {
 	store      *storage.Storage
-	broker     *broker.Broker
+	broker     broker.MessageBroker
 	catalogURL string
 	paymentURL string
 }
 
-func New(store *storage.Storage, b *broker.Broker, catalogURL, paymentURL string) *Handler {
+func New(store *storage.Storage, b broker.MessageBroker, catalogURL, paymentURL string) *Handler {
 	return &Handler{store: store, broker: b, catalogURL: catalogURL, paymentURL: paymentURL}
 }
 
-// === Синхронное взаимодействие #1: GET /internal/v1/puppies/{id} ===
+// Синхронное взаимодействие
 func (h *Handler) fetchPuppy(id string) (*puppyInternal, int, error) {
 	resp, err := http.Get(h.catalogURL + "/internal/v1/puppies/" + id)
 	if err != nil {
@@ -64,7 +64,7 @@ func (h *Handler) fetchPuppy(id string) (*puppyInternal, int, error) {
 	return &p, http.StatusOK, nil
 }
 
-// === Синхронное взаимодействие #2: POST /internal/v1/payments ===
+// Синхронное взаимодействие
 func (h *Handler) createPayment(amount float64, currency, reservationID, idemKey, simulateStatus string) (*paymentResponse, error) {
 	body, _ := json.Marshal(map[string]interface{}{
 		"amount":        amount,
@@ -93,7 +93,7 @@ func (h *Handler) createPayment(amount float64, currency, reservationID, idemKey
 	return &p, nil
 }
 
-// === Синхронное взаимодействие #3: PATCH /internal/v1/puppies/{id}/status ===
+// Синхронное взаимодействие
 func (h *Handler) updatePuppyStatus(id, status string) error {
 	body, _ := json.Marshal(map[string]string{"status": status})
 	req, _ := http.NewRequest("PATCH", h.catalogURL+"/internal/v1/puppies/"+id+"/status", bytes.NewReader(body))
@@ -133,7 +133,6 @@ func (h *Handler) CreateReservation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Шаг 1: проверка щенка (синхронный вызов catalog-service)
 	puppy, status, err := h.fetchPuppy(req.PuppyID)
 	if err != nil {
 		apperr.BadGateway(w, "catalog-service unavailable")
@@ -148,16 +147,13 @@ func (h *Handler) CreateReservation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Шаг 2: резервируем щенка (синхронный вызов catalog-service)
 	if err := h.updatePuppyStatus(req.PuppyID, "RESERVED"); err != nil {
 		apperr.BadGateway(w, "failed to reserve puppy")
 		return
 	}
 
-	// Шаг 3: создаём инвойс (синхронный вызов payment-service)
 	payment, err := h.createPayment(puppy.Price, "RUB", "", idemKey, req.SimulateStatus)
 	if err != nil {
-		// Компенсация: возвращаем щенка в AVAILABLE
 		_ = h.updatePuppyStatus(req.PuppyID, "AVAILABLE")
 		apperr.BadGateway(w, "payment-service unavailable")
 		return
@@ -171,13 +167,13 @@ func (h *Handler) CreateReservation(w http.ResponseWriter, r *http.Request) {
 		PaymentURL:     payment.PaymentURL,
 		ExpiresAt:      time.Now().Add(15 * time.Minute).UTC(),
 		CreatedAt:      time.Now().UTC(),
-		ClientID:       "client-123", // В реальности — из JWT
+		ClientID:       "client-123",
 		PaymentID:      payment.ID,
 		IdempotencyKey: idemKey,
 	}
 	h.store.Save(reservation)
 
-	// === Асинхронное взаимодействие #1: публикуем puppy.reserved ===
+	// Асинхронное взаимодействие #1
 	env, err := events.NewEnvelope(events.EventTypePuppyReserved, events.PuppyReservedPayload{
 		ReservationID: reservation.ID,
 		PuppyID:       req.PuppyID,

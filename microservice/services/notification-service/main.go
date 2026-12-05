@@ -33,7 +33,6 @@ func main() {
 	store := storage.NewInMemory()
 	h := handlers.New(store, b)
 
-	// Подписка на события из sales-events
 	if err := b.Subscribe(events.TopicSalesEvents, h.HandleSalesEvent); err != nil {
 		log.Fatalf("[notification] subscribe: %v", err)
 	}

@@ -10,6 +10,12 @@ import (
 	"github.com/nats-io/nats.go"
 )
 
+type MessageBroker interface {
+	Publish(topic string, env Envelope) error
+	Subscribe(topic string, handler func(Envelope)) error
+	Close()
+}
+
 // Envelope — обёртка события
 type Envelope struct {
 	EventID       string          `json:"eventId"`
