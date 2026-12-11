@@ -63,7 +63,7 @@ func TestGetPuppyByID_NotFound_Returns404(t *testing.T) {
 	}
 
 	var problem map[string]interface{}
-	json.NewDecoder(rr.Body).Decode(&problem)
+	_=json.NewDecoder(rr.Body).Decode(&problem)
 	if int(problem["status"].(float64)) != 404 {
 		t.Errorf("ожидался status 404 в теле, получен %v", problem["status"])
 	}
@@ -92,8 +92,8 @@ func TestPatchStatus_InvalidTransition_Returns409(t *testing.T) {
 	router := setupRouter(h)
 
 	// Переводим щенка в SOLD
-	store.UpdateStatus("1", "RESERVED")
-	store.UpdateStatus("1", "SOLD")
+	_=store.UpdateStatus("1", "RESERVED")
+	_=store.UpdateStatus("1", "SOLD")
 
 	body := bytes.NewBufferString(`{"status":"AVAILABLE"}`)
 	req := httptest.NewRequest("PATCH", "/internal/v1/puppies/1/status", body)
@@ -117,8 +117,8 @@ func TestGetInternalPuppyByID_ReturnsOnlyRequiredFields(t *testing.T) {
 	h := New(store)
 	router := setupRouter(h)
 
-	req := httptest.NewRequest("GET", "/internal/v1/puppies/123e4567-e89b-12d3-a456-426614174000", nil)
-	req = mux.SetURLVars(req, map[string]string{"id": "123e4567-e89b-12d3-a456-426614174000"})
+	req := httptest.NewRequest("GET", "/internal/v1/puppies/1", nil)
+	req = mux.SetURLVars(req, map[string]string{"id": "1"})
 	rr := httptest.NewRecorder()
 	router.ServeHTTP(rr, req)
 
@@ -127,7 +127,7 @@ func TestGetInternalPuppyByID_ReturnsOnlyRequiredFields(t *testing.T) {
 	}
 
 	var result map[string]interface{}
-	json.NewDecoder(rr.Body).Decode(&result)
+	_=json.NewDecoder(rr.Body).Decode(&result)
 
 	// Должны быть только id, status, price
 	if _, ok := result["id"]; !ok {

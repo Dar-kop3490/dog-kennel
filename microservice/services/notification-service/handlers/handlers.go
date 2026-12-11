@@ -18,10 +18,10 @@ import (
 
 type Handler struct {
 	store  *storage.Storage
-	broker *broker.Broker
+	broker broker.MessageBroker
 }
 
-func New(store *storage.Storage, b *broker.Broker) *Handler {
+func New(store *storage.Storage, b broker.MessageBroker) *Handler {
 	return &Handler{store: store, broker: b}
 }
 

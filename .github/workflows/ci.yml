@@ -1,0 +1,129 @@
+name: CI Pipeline
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - "microservice/services/**"
+      - ".github/workflows/ci.yml"
+  pull_request:
+    branches: [main, master]
+    paths:
+      - "microservice/services/**"
+
+env:
+  GO_VERSION: "1.21"
+
+jobs:
+  build-and-test:
+    name: Build & Test (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          [
+            catalog-service,
+            sales-service,
+            payment-service,
+            notification-service,
+          ]
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+          cache-dependency-path: |
+            microservice/services/common/go.sum
+            microservice/services/${{ matrix.service }}/go.sum
+
+      - name: Download common module dependencies
+        working-directory: microservice/services/common
+        run: go mod download
+
+      - name: Download service dependencies
+        working-directory: microservice/services/${{ matrix.service }}
+        run: go mod download
+
+      - name: Build service
+        working-directory: microservice/services/${{ matrix.service }}
+        run: go build -v ./...
+
+      - name: Run unit tests with coverage
+        working-directory: microservice/services/${{ matrix.service }}
+        run: go test -v -race -coverprofile=coverage.out -covermode=atomic ./...
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ matrix.service }}
+          path: microservice/services/${{ matrix.service }}/coverage.out
+          retention-days: 7
+
+  lint:
+    name: Lint (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    needs: build-and-test
+    strategy:
+      matrix:
+        service:
+          [
+            catalog-service,
+            sales-service,
+            payment-service,
+            notification-service,
+          ]
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      - name: Run golangci-lint
+        uses: golangci/golangci-lint-action@v4
+        with:
+          version: latest
+          working-directory: microservice/services/${{ matrix.service }}
+          args: --timeout=5m
+
+  docker-build:
+    name: Docker Build (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    needs: [build-and-test, lint]
+    strategy:
+      matrix:
+        service:
+          [
+            catalog-service,
+            sales-service,
+            payment-service,
+            notification-service,
+            api-gateway,
+          ]
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./microservice/services
+          file: ./microservice/services/${{ matrix.service }}/Dockerfile
+          push: false
+          tags: ${{ matrix.service }}:test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

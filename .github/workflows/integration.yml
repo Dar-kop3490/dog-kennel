@@ -1,0 +1,54 @@
+name: Integration Tests
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  integration:
+    name: Run Integration Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Start system with docker-compose
+        run: |
+          cd microservice
+          docker compose up -d --build
+          echo "Waiting for services to be ready..."
+          sleep 30
+
+      - name: Health check
+        run: |
+          for i in {1..10}; do
+            if curl -f http://localhost:8080/health; then
+              echo "Gateway is healthy"
+              break
+            fi
+            echo "Waiting... ($i/10)"
+            sleep 5
+          done
+
+      - name: Run API tests
+        run: |
+          echo "Testing catalog endpoint..."
+          curl -f http://localhost:8080/api/v1/puppies || exit 1
+
+          echo "Testing health endpoint..."
+          curl -f http://localhost:8080/health || exit 1
+
+          echo "All integration tests passed"
+
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs
+
+      - name: Cleanup
+        if: always()
+        run: |
+          cd microservice
+          docker compose down -v
