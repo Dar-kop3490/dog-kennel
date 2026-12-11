@@ -49,4 +49,6 @@ jobs:
 
       - name: Cleanup
         if: always()
-        run: docker compose down -v
+        run: |
+          cd microservice
+          docker compose down -v
