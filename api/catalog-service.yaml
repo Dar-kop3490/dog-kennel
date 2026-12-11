@@ -4,7 +4,7 @@ info:
   version: 1.0.0
   description: |
     Управление породами, помётами и профилями щенков.
-    Основной источник истины для каталога.
+    Основной источник для каталога.
   license:
     name: Proprietary
     url: https://example.com/license
