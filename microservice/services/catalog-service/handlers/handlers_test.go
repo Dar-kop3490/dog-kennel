@@ -63,7 +63,7 @@ func TestGetPuppyByID_NotFound_Returns404(t *testing.T) {
 	}
 
 	var problem map[string]interface{}
-	json.NewDecoder(rr.Body).Decode(&problem)
+	_=json.NewDecoder(rr.Body).Decode(&problem)
 	if int(problem["status"].(float64)) != 404 {
 		t.Errorf("ожидался status 404 в теле, получен %v", problem["status"])
 	}
@@ -127,7 +127,7 @@ func TestGetInternalPuppyByID_ReturnsOnlyRequiredFields(t *testing.T) {
 	}
 
 	var result map[string]interface{}
-	json.NewDecoder(rr.Body).Decode(&result)
+	_=json.NewDecoder(rr.Body).Decode(&result)
 
 	// Должны быть только id, status, price
 	if _, ok := result["id"]; !ok {
