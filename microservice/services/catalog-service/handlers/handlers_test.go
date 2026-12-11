@@ -117,19 +117,18 @@ func TestGetInternalPuppyByID_ReturnsOnlyRequiredFields(t *testing.T) {
 	h := New(store)
 	router := setupRouter(h)
 
-	req := httptest.NewRequest("GET", "/internal/v1/puppies/123e4567-e89b-12d3-a456-426614174000", nil)
-	req = mux.SetURLVars(req, map[string]string{"id": "123e4567-e89b-12d3-a456-426614174000"})
+	req := httptest.NewRequest("GET", "/internal/v1/puppies/1", nil)
 	rr := httptest.NewRecorder()
+	
 	router.ServeHTTP(rr, req)
 
 	if rr.Code != http.StatusOK {
-		t.Fatalf("ожидался статус 200, получен %d", rr.Code)
+		t.Fatalf("ожидался статус 200, получен %d. Body: %s", rr.Code, rr.Body.String())
 	}
 
 	var result map[string]interface{}
 	json.NewDecoder(rr.Body).Decode(&result)
 
-	// Должны быть только id, status, price
 	if _, ok := result["id"]; !ok {
 		t.Error("отсутствует поле id")
 	}
@@ -139,7 +138,7 @@ func TestGetInternalPuppyByID_ReturnsOnlyRequiredFields(t *testing.T) {
 	if _, ok := result["price"]; !ok {
 		t.Error("отсутствует поле price")
 	}
-	// Breed НЕ должно быть во внутреннем API
+	
 	if _, ok := result["breed"]; ok {
 		t.Error("поле breed не должно присутствовать во внутреннем API")
 	}
