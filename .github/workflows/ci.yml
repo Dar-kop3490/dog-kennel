@@ -4,12 +4,12 @@ on:
   push:
     branches: [main, master]
     paths:
-      - "services/**"
+      - "microservice/services/**"
       - ".github/workflows/ci.yml"
   pull_request:
     branches: [main, master]
     paths:
-      - "services/**"
+      - "microservice/services/**"
 
 env:
   GO_VERSION: "1.21"
@@ -39,23 +39,23 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
           cache: true
           cache-dependency-path: |
-            services/common/go.sum
-            services/${{ matrix.service }}/go.sum
+            microservice/services/common/go.sum
+            microservice/services/${{ matrix.service }}/go.sum
 
       - name: Download common module dependencies
-        working-directory: services/common
+        working-directory: microservice/services/common
         run: go mod download
 
       - name: Download service dependencies
-        working-directory: services/${{ matrix.service }}
+        working-directory: microservice/services/${{ matrix.service }}
         run: go mod download
 
       - name: Build service
-        working-directory: services/${{ matrix.service }}
+        working-directory: microservice/services/${{ matrix.service }}
         run: go build -v ./...
 
       - name: Run unit tests with coverage
-        working-directory: services/${{ matrix.service }}
+        working-directory: microservice/services/${{ matrix.service }}
         run: go test -v -race -coverprofile=coverage.out -covermode=atomic ./...
 
       - name: Upload coverage report
@@ -63,7 +63,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: coverage-${{ matrix.service }}
-          path: services/${{ matrix.service }}/coverage.out
+          path: microservice/services/${{ matrix.service }}/coverage.out
           retention-days: 7
 
   lint:
@@ -93,7 +93,7 @@ jobs:
         uses: golangci/golangci-lint-action@v4
         with:
           version: latest
-          working-directory: services/${{ matrix.service }}
+          working-directory: microservice/services/${{ matrix.service }}
           args: --timeout=5m
 
   docker-build:
@@ -121,8 +121,8 @@ jobs:
       - name: Build Docker image
         uses: docker/build-push-action@v5
         with:
-          context: ./services
-          file: ./services/${{ matrix.service }}/Dockerfile
+          context: ./microservice/services
+          file: ./microservice/services/${{ matrix.service }}/Dockerfile
           push: false
           tags: ${{ matrix.service }}:test
           cache-from: type=gha

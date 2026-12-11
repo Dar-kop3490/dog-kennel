@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, master]
     paths:
-      - "services/**"
+      - "microservice/services/**"
       - ".github/workflows/cd.yml"
 
 env:
@@ -51,8 +51,8 @@ jobs:
       - name: Build and push Docker image
         uses: docker/build-push-action@v5
         with:
-          context: ./services
-          file: ./services/${{ matrix.service }}/Dockerfile
+          context: ./microservice/services
+          file: ./microservice/services/${{ matrix.service }}/Dockerfile
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
