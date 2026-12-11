@@ -3,8 +3,16 @@ name: Integration Tests
 on:
   push:
     branches: [main, master]
+    paths:
+      - "microservice/services/**"
+      - "microservice/docker-compose.yml"
+      - ".github/workflows/integration.yml"
   pull_request:
     branches: [main, master]
+    paths:
+      - "microservice/services/**"
+      - "microservice/docker-compose.yml"
+      - ".github/workflows/integration.yml"
 
 jobs:
   integration:
