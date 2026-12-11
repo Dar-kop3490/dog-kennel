@@ -92,8 +92,8 @@ func TestPatchStatus_InvalidTransition_Returns409(t *testing.T) {
 	router := setupRouter(h)
 
 	// Переводим щенка в SOLD
-	store.UpdateStatus("1", "RESERVED")
-	store.UpdateStatus("1", "SOLD")
+	_=store.UpdateStatus("1", "RESERVED")
+	_=store.UpdateStatus("1", "SOLD")
 
 	body := bytes.NewBufferString(`{"status":"AVAILABLE"}`)
 	req := httptest.NewRequest("PATCH", "/internal/v1/puppies/1/status", body)
