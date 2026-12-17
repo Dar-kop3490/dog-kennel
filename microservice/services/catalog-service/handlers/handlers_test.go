@@ -91,7 +91,6 @@ func TestPatchStatus_InvalidTransition_Returns409(t *testing.T) {
 	h := New(store)
 	router := setupRouter(h)
 
-	// Переводим щенка в SOLD
 	_=store.UpdateStatus("1", "RESERVED")
 	_=store.UpdateStatus("1", "SOLD")
 
@@ -129,7 +128,6 @@ func TestGetInternalPuppyByID_ReturnsOnlyRequiredFields(t *testing.T) {
 	var result map[string]interface{}
 	_=json.NewDecoder(rr.Body).Decode(&result)
 
-	// Должны быть только id, status, price
 	if _, ok := result["id"]; !ok {
 		t.Error("отсутствует поле id")
 	}
@@ -139,7 +137,6 @@ func TestGetInternalPuppyByID_ReturnsOnlyRequiredFields(t *testing.T) {
 	if _, ok := result["price"]; !ok {
 		t.Error("отсутствует поле price")
 	}
-	// Breed НЕ должно быть во внутреннем API
 	if _, ok := result["breed"]; ok {
 		t.Error("поле breed не должно присутствовать во внутреннем API")
 	}
